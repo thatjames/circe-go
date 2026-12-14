@@ -118,6 +118,12 @@ missing from that file is an error:
 AWS_PROFILE=prod circe list-keyset --in ks.json --master-key-uri aws-kms://arn:aws:kms:eu-west-1:111122223333:key/...
 ```
 
+For GCP, `--credential` takes a service account key file or an
+authorized-user file (`"type": "service_account"` or
+`"authorized_user"`). Impersonated-service-account and external-account
+(workload identity federation) configurations load only through
+Application Default Credentials (`GOOGLE_APPLICATION_CREDENTIALS`).
+
 `convert-keyset` reads both `--credential` and `--new-credential` with
 the same `AWS_PROFILE`. To move a keyset between two AWS profiles, pass
 each side its own file.

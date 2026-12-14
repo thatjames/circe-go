@@ -7,7 +7,7 @@ code:
   - go.mod
   - doc.go
 tags: [build, go]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-10-23T21:57:50Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-14T16:40:00Z }
 verified: { by: human:slimjim, at: 2026-10-22T18:40:00Z }
 ---
 
@@ -17,7 +17,7 @@ One Go module holds the circe CLI and its packages, so it installs with
 
 # Behavior
 - The module path is `github.com/thatjames/circe-go`.
-- `go.mod` declares `go 1.27.3`; the minimum supported Go is 1.27.
+- `go.mod` declares `go 1.27.5`; the minimum supported Go is 1.27.
   The patch level is raised when a Go release fixes a standard library
   vulnerability circe calls, and the Dockerfile's `golang` build image
   moves with it.
@@ -32,7 +32,7 @@ One Go module holds the circe CLI and its packages, so it installs with
   operations, `github.com/spf13/cobra` (with `spf13/pflag`) for the CLI,
   `google.golang.org/protobuf` for the template protos, and for
   [encrypted keysets](/kms/encrypted-keysets.md) the tink-go KMS
-  extensions `tink-go-gcpkms/v2`, `tink-go-awskms/v2` and
+  extensions `tink-go-gcpkms/v2`, `tink-go-awskms/v3` and
   `tink-go-hcvault/v2`, with `google.golang.org/api` (credential options)
   and `hashicorp/vault/api` (the Vault client). All build with cgo off.
 - Entry point: `cmd/circe`, see [command surface](/cli/command-surface.md).
@@ -44,6 +44,9 @@ One Go module holds the circe CLI and its packages, so it installs with
   2026-10-22): keep `go.mod` at `go 1.27.x`. Taken when Dependabot
   proposed a golang 1.27 build image, so the image and `go.mod`
   stay on one Go version.
+- **`go 1.27.5`** (2026-12-14): 1.27.4 and `golang.org/x/net` v0.61.0
+  have GO-2026-7052 in http2, which govulncheck finds circe calling
+  through the KMS clients; x/net moved to v0.64.0 with it.
 - **`go 1.27.3`** (2026-10-23): 1.27.2 still has GO-2026-6809 in
   crypto/x509, which govulncheck finds circe calling.
 - **`go 1.26.10`** (2026-10-23): fixes crypto/x509 and net/http

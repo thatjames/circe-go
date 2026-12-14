@@ -100,12 +100,48 @@ func TestGCP(t *testing.T) {
 	}
 }
 
-// TestGCPSDKLoggingSilent runs a GCP KMS encrypt with the SDK's debug
-// logging turned on and checks that nothing reaches stderr: the SDK would
-// log the request, whose plaintext is the keyset. The endpoint is a closed
-// local port, so nothing leaves the machine.
-func TestGCPSDKLoggingSilent(t *testing.T) {
-	t.Setenv("GOOGLE_SDK_GO_LOGGING_LEVEL", "debug")
+// TestGCPCredentialTypes checks that --credential loads service_account and
+// authorized_user files, offline, and refuses every other file with an
+// error that names the backend and URI but no credential value.
+func TestGCPCredentialTypes(t *testing.T) {
+	for name, content := range map[string]string{
+		"service_account": serviceAccountJSON(t, "http://127.0.0.1:1/token"),
+		"authorized_user": `{"type":"authorized_user","client_id":"c.apps.googleusercontent.com","client_secret":"` + secret + `","refresh_token":"` + secret + `"}`,
+	} {
+		if a, err := AEAD(context.Background(), gcpURI, secretFile(t, content)); err != nil || a == nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	for name, tc := range map[string]struct{ content, want string }{
+		"impersonated_service_account": {
+			`{"type":"impersonated_service_account","service_account_impersonation_url":"https://` + secret + `.example.com/","source_credentials":{"type":"authorized_user","client_secret":"` + secret + `"}}`,
+			`"impersonated_service_account"`,
+		},
+		"external_account": {
+			`{"type":"external_account","audience":"a","token_url":"https://` + secret + `.example.com/","credential_source":{"file":"/` + secret + `"}}`,
+			`"external_account"`,
+		},
+		"no type":     {`{"private_key":"` + secret + `"}`, "no type"},
+		"not JSON":    {"[default]\nkey = " + secret + "\n", "not a JSON credential file"},
+		"type number": {`{"type":7,"private_key":"` + secret + `"}`, "not a JSON credential file"},
+	} {
+		_, err := AEAD(context.Background(), gcpURI, secretFile(t, tc.content))
+		switch {
+		case err == nil:
+			t.Errorf("%s: loaded", name)
+		case strings.Contains(err.Error(), secret):
+			t.Errorf("%s: error %q prints the credential", name, err)
+		case !strings.Contains(err.Error(), "GCP KMS") || !strings.Contains(err.Error(), gcpURI) || !strings.Contains(err.Error(), tc.want):
+			t.Errorf("%s: error %q, want backend, URI and %s", name, err, tc.want)
+		}
+	}
+}
+
+// serviceAccountJSON returns a synthetic service account key file with a
+// fresh RSA key and the given token endpoint.
+func serviceAccountJSON(t *testing.T, tokenURI string) string {
+	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -120,11 +156,21 @@ func TestGCPSDKLoggingSilent(t *testing.T) {
 		"private_key_id": "k",
 		"private_key":    string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
 		"client_email":   "circe-test@p.iam.gserviceaccount.com",
-		"token_uri":      "http://127.0.0.1:1/token",
+		"token_uri":      tokenURI,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return string(sa)
+}
+
+// TestGCPSDKLoggingSilent runs a GCP KMS encrypt with the SDK's debug
+// logging turned on and checks that nothing reaches stderr: the SDK would
+// log the request, whose plaintext is the keyset. The endpoint is a closed
+// local port, so nothing leaves the machine.
+func TestGCPSDKLoggingSilent(t *testing.T) {
+	t.Setenv("GOOGLE_SDK_GO_LOGGING_LEVEL", "debug")
+	sa := serviceAccountJSON(t, "http://127.0.0.1:1/token")
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +186,7 @@ func TestGCPSDKLoggingSilent(t *testing.T) {
 	os.Stderr = stderr
 	defer func() { os.Stderr = orig }()
 
-	opts, err := gcpOptions(secretFile(t, string(sa)))
+	opts, err := gcpOptions(secretFile(t, sa))
 	if err != nil {
 		t.Fatal(err)
 	}
