@@ -5,6 +5,7 @@ package kms
 import (
 	"context"
 	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -75,12 +76,44 @@ func gcpAEAD(ctx context.Context, uri, credential string) (tink.AEAD, error) {
 func gcpOptions(credential string) ([]option.ClientOption, error) {
 	opts := []option.ClientOption{option.WithLogger(slog.New(slog.DiscardHandler))}
 	if credential != "" {
-		if _, err := os.Stat(credential); err != nil {
-			return nil, fmt.Errorf("credential file: %w", err)
+		t, err := gcpCredentialType(credential)
+		if err != nil {
+			return nil, err
 		}
-		opts = append(opts, option.WithCredentialsFile(credential)) //nolint:staticcheck // SA1019; its replacement changes which credential files load: backlog plan gcp-credential-file-deprecation
+		opts = append(opts, option.WithAuthCredentialsFile(t, credential))
 	}
 	return opts, nil
+}
+
+// gcpCredentialTypes are the credential file types --credential loads.
+// Impersonated and external-account configurations can make the SDK call
+// URLs set in the file; they load only through ADC.
+var gcpCredentialTypes = map[string]option.CredentialsType{
+	"service_account": option.ServiceAccount,
+	"authorized_user": option.AuthorizedUser,
+}
+
+// gcpCredentialType returns the type of the GCP credential file at path,
+// one of gcpCredentialTypes. The SDK reads the file again and checks it
+// is still of that type. Errors never quote the file's content.
+func gcpCredentialType(path string) (option.CredentialsType, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("credential file: %w", err)
+	}
+	var f struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(b, &f); err != nil {
+		return "", fmt.Errorf("credential file %s is not a JSON credential file", path)
+	}
+	if t, ok := gcpCredentialTypes[f.Type]; ok {
+		return t, nil
+	}
+	if f.Type == "" {
+		return "", fmt.Errorf("credential file %s has no type: want service_account or authorized_user", path)
+	}
+	return "", fmt.Errorf("credential file %s has type %q: --credential loads service_account or authorized_user; use Application Default Credentials (GOOGLE_APPLICATION_CREDENTIALS) for other types", path, f.Type)
 }
 
 func awsAEAD(ctx context.Context, uri, credential string) (tink.AEAD, error) {

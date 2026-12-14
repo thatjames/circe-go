@@ -8,7 +8,7 @@ code:
   - internal/keysetio/encrypted*.go
   - internal/cli/kms_flags*.go
 tags: [kms, gcp, aws, vault]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-03T17:00:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-14T16:05:20Z }
 verified: { by: human:slimjim, at: 2026-10-22T18:40:00Z }
 ---
 
@@ -24,7 +24,14 @@ Tink recommends, on the three backends the user works with.
   Any other prefix is an error listing the supported ones.
 - `--credential <path>` gives the backend's credentials file. Without
   it, each backend uses its default credential chain:
-  - GCP: Application Default Credentials (`GOOGLE_APPLICATION_CREDENTIALS`);
+  - GCP: Application Default Credentials (`GOOGLE_APPLICATION_CREDENTIALS`),
+    which load any credential type. With `--credential`, the JSON file's
+    `type` must be `service_account` or `authorized_user`, and the file
+    is loaded as that type only. Any other `type` (such as
+    `impersonated_service_account` or `external_account`), a missing
+    `type` or a file that is not JSON is an error that names the type
+    (never a credential value) and says to use ADC instead.
+    `--new-credential` follows the same rules;
   - AWS: the aws-sdk-go-v2 default chain: `AWS_ACCESS_KEY_ID`/
     `AWS_SECRET_ACCESS_KEY`, then the profile named by `AWS_PROFILE`
     (else `default`) from `~/.aws/config` and `~/.aws/credentials`,
@@ -100,6 +107,14 @@ Tink recommends, on the three backends the user works with.
   discard logger (`option.WithLogger`) silences every SDK log line,
   present and future; a redacting logger would have to keep up with
   the SDK, and unsetting the variable would hide the intent.
+- **GCP `--credential` accepts service_account and authorized_user
+  only** (user, 2026-12-14). The SDK deprecated
+  `option.WithCredentialsFile`, which loads any type, because
+  impersonated and external-account configurations can make it call
+  URLs set in the file. circe names the type it reads from the file in
+  `option.WithAuthCredentialsFile`. The other types still work through
+  ADC, which circe does not narrow. Files of those types that loaded
+  with `--credential` before this release no longer load.
 - **Vault: token only in v1** (user, 2026-10-22). AppRole or Kubernetes
   auth is later work.
 - **One credential per side** (user, 2026-10-22): `--credential` for the
